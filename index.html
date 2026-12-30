@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Английский на время</title>
+<script async src="https://telegram.org/js/telegram-web-app.js" onload="telegramReady()"></script>
+<style>
+:root{--night:#231942;--fill:#43318A;--late:#8A2453;--paper:#FFF4DC;--sun:#FFC93C;--yes:#7BE0A3;--no:#FF9C94}
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{background:var(--night);color:var(--paper);font:600 17px/1.4 ui-rounded,"SF Pro Rounded",Nunito,system-ui,"Segoe UI",Roboto,sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none}
+#time{position:fixed;inset:0;background:var(--fill);transform-origin:bottom;transform:scaleY(0)}
+#time.late{background:var(--late)}
+main{position:relative;height:100%;max-width:520px;margin:0 auto;padding:max(20px,env(safe-area-inset-top)) 18px max(20px,env(safe-area-inset-bottom));overflow-y:auto}
+section{min-height:100%;display:flex;flex-direction:column;gap:14px}
+section[hidden]{display:none}
+h1{font-size:clamp(40px,13vw,62px);line-height:1;font-weight:900;letter-spacing:-.03em;text-wrap:balance}
+h1 b{color:var(--sun)}
+button{font:inherit;border:0;border-radius:16px;cursor:pointer;touch-action:manipulation}
+button:focus-visible{outline:3px solid var(--sun);outline-offset:3px}
+.main{background:var(--sun);color:var(--night);font-size:20px;font-weight:800;padding:18px}
+.main:active,.option:active{transform:scale(.98)}
+.quiet{background:none;color:var(--paper);padding:12px;text-decoration:underline;text-underline-offset:4px}
+.push{margin-top:auto}
+.bar{display:flex;justify-content:space-between;align-items:baseline;font-variant-numeric:tabular-nums}
+.bar strong{font-size:26px;color:var(--sun);font-weight:900}
+#ask{margin:auto 0;padding:12px 0;text-align:center}
+#hint{opacity:.85}
+#word{font-size:clamp(28px,8.4vw,42px);line-height:1.15;font-weight:900;letter-spacing:-.02em;margin-top:8px;overflow-wrap:anywhere;text-wrap:balance}
+#note{min-height:52px;text-align:center;font-size:16px}
+#note.yes{color:var(--yes)}#note.no{color:var(--no)}
+#options{display:grid;gap:10px}
+.option{background:var(--paper);color:var(--night);padding:16px;font-size:18px;font-weight:700;min-height:58px;width:100%}
+.option.right{background:#2FAE6B;color:#06210F}
+.option.wrong{background:#F2655C;color:#2B0503}
+.option.dim{opacity:.45}
+.option:disabled{cursor:default}
+#total{font-size:clamp(72px,25vw,120px);line-height:.95;font-weight:900;letter-spacing:-.05em;color:var(--sun);font-variant-numeric:tabular-nums}
+#mistakes{list-style:none;padding:0;display:grid;gap:10px}
+#mistakes li{background:rgba(255,244,220,.1);border-radius:12px;padding:10px 14px;font-weight:500}
+#mistakes b{display:block;color:var(--sun);font-weight:800}
+@media (max-height:600px){.option{min-height:48px;padding:11px}#note{min-height:44px}section{gap:10px}}
+@media (prefers-reduced-motion:reduce){.main:active,.option:active{transform:none}}
+</style>
+</head>
+<body>
+<div id="time"></div>
+<main>
+<section id="home">
+  <h1 class="push">Успей <b>ответить</b></h1>
+  <p>10 вопросов по английскому, на каждый 20 секунд. Фон убывает вместе со временем: чем быстрее ответ, тем больше очков.</p>
+  <p id="best"></p>
+  <button class="main push" id="play">Играть</button>
+</section>
+<section id="game" hidden>
+  <div class="bar"><span id="count"></span><strong id="score">0</strong></div>
+  <div id="ask"><p id="hint"></p><p id="word"></p></div>
+  <p id="note" aria-live="polite"></p>
+  <div id="options"></div>
+</section>
+<section id="end" hidden>
+  <p>Ваш результат</p>
+  <div id="total"></div>
+  <p id="summary"></p>
+  <button class="main" id="save">Записать в таблицу</button>
+  <p id="how">Чтобы попасть в таблицу лучших, открывайте игру кнопкой «🎮 Играть» под полем ввода в чате с ботом.</p>
+  <button class="main" id="again">Ещё раз</button>
+  <p id="repeat">Повторите:</p>
+  <ul id="mistakes"></ul>
+</section>
+</main>
+<script>
+const BANK = [{"h": "Что значит", "q": "reliable", "o": ["надёжный", "редкий", "весёлый", "опасный"], "n": ""}, {"h": "Что значит", "q": "achieve", "o": ["достигать", "спорить", "забывать", "покупать"], "n": ""}, {"h": "Что значит", "q": "borrow", "o": ["брать в долг", "давать в долг", "продавать", "дарить"], "n": "Borrow - взять, lend - дать."}, {"h": "Что значит", "q": "lend", "o": ["давать в долг", "брать в долг", "терять", "хранить"], "n": "Lend - дать, borrow - взять."}, {"h": "Что значит", "q": "advice", "o": ["совет", "реклама", "приключение", "ошибка"], "n": ""}, {"h": "Что значит", "q": "journey", "o": ["поездка", "журнал", "день", "журналист"], "n": ""}, {"h": "Что значит", "q": "crowded", "o": ["переполненный людьми", "коронованный", "пустой", "грязный"], "n": ""}, {"h": "Что значит", "q": "improve", "o": ["улучшать", "доказывать", "одобрять", "импровизировать"], "n": ""}, {"h": "Что значит", "q": "accurate", "o": ["точный", "аккуратно одетый", "острый", "случайный"], "n": ""}, {"h": "Что значит", "q": "magazine", "o": ["журнал", "магазин", "склад", "магнит"], "n": "Магазин - shop или store."}, {"h": "Что значит", "q": "actually", "o": ["на самом деле", "актуально", "сейчас", "активно"], "n": "Это ложный друг переводчика."}, {"h": "Что значит", "q": "sympathy", "o": ["сочувствие", "симпатия", "красота", "симфония"], "n": ""}, {"h": "Что значит", "q": "accident", "o": ["несчастный случай", "акцент", "вход", "достижение"], "n": ""}, {"h": "Что значит", "q": "fabric", "o": ["ткань", "фабрика", "краска", "рабочий"], "n": "Фабрика - factory."}, {"h": "Что значит", "q": "weather", "o": ["погода", "ли, будет ли", "кожа", "перо"], "n": "Whether пишется иначе и значит \"ли\"."}, {"h": "Что значит", "q": "environment", "o": ["окружающая среда", "развлечение", "правительство", "оборудование"], "n": ""}, {"h": "Что значит", "q": "knowledge", "o": ["знание", "колено", "мудрец", "новость"], "n": ""}, {"h": "Что значит", "q": "necessary", "o": ["необходимый", "соседний", "нервный", "вежливый"], "n": ""}, {"h": "Что значит", "q": "refuse", "o": ["отказываться", "соглашаться", "путать", "чинить"], "n": ""}, {"h": "Что значит", "q": "avoid", "o": ["избегать", "нападать", "пустота", "прощать"], "n": ""}, {"h": "Что значит", "q": "opportunity", "o": ["возможность", "противник", "операция", "мнение"], "n": ""}, {"h": "Что значит", "q": "ancient", "o": ["древний", "тревожный", "современный", "высокий"], "n": ""}, {"h": "Что значит", "q": "brave", "o": ["храбрый", "хвастливый", "грубый", "ленивый"], "n": ""}, {"h": "Что значит", "q": "rarely", "o": ["редко", "действительно", "скоро", "всегда"], "n": ""}, {"h": "Что значит", "q": "explain", "o": ["объяснять", "исследовать", "взрываться", "ждать"], "n": ""}, {"h": "Что значит", "q": "neighbour", "o": ["сосед", "племянник", "родственник", "гость"], "n": ""}, {"h": "Что значит", "q": "thirsty", "o": ["испытывающий жажду", "голодный", "уставший", "тридцатый"], "n": ""}, {"h": "Что значит", "q": "receipt", "o": ["чек из магазина", "рецепт блюда", "приёмная", "ремонт"], "n": "Рецепт блюда - recipe."}, {"h": "Что значит", "q": "suddenly", "o": ["внезапно", "печально", "постепенно", "обычно"], "n": ""}, {"h": "Что значит", "q": "decision", "o": ["решение", "скидка", "описание", "болезнь"], "n": ""}, {"h": "Найдите противоположность", "q": "ancient", "o": ["modern", "old", "huge", "famous"], "n": ""}, {"h": "Найдите противоположность", "q": "generous", "o": ["greedy", "kind", "rich", "friendly"], "n": ""}, {"h": "Найдите противоположность", "q": "increase", "o": ["decrease", "improve", "include", "create"], "n": ""}, {"h": "Найдите противоположность", "q": "success", "o": ["failure", "victory", "progress", "luck"], "n": ""}, {"h": "Найдите противоположность", "q": "polite", "o": ["rude", "quiet", "shy", "clever"], "n": ""}, {"h": "Найдите противоположность", "q": "empty", "o": ["full", "open", "light", "clean"], "n": ""}, {"h": "Найдите противоположность", "q": "accept", "o": ["refuse", "agree", "receive", "except"], "n": ""}, {"h": "Найдите противоположность", "q": "shallow", "o": ["deep", "low", "narrow", "wet"], "n": ""}, {"h": "Найдите противоположность", "q": "brave", "o": ["cowardly", "strong", "honest", "careful"], "n": ""}, {"h": "Найдите противоположность", "q": "arrive", "o": ["leave", "come", "reach", "travel"], "n": ""}, {"h": "Найдите противоположность", "q": "permanent", "o": ["temporary", "constant", "strict", "ordinary"], "n": ""}, {"h": "Найдите противоположность", "q": "remember", "o": ["forget", "remind", "learn", "repeat"], "n": ""}, {"h": "Найдите противоположность", "q": "noisy", "o": ["quiet", "loud", "busy", "heavy"], "n": ""}, {"h": "Найдите противоположность", "q": "wide", "o": ["narrow", "broad", "thick", "long"], "n": ""}, {"h": "Найдите противоположность", "q": "private", "o": ["public", "secret", "personal", "quick"], "n": ""}, {"h": "Вставьте слово", "q": "She ___ to school every day.", "o": ["goes", "go", "going", "gone"], "n": "He, she, it: глагол с -s."}, {"h": "Вставьте слово", "q": "I ___ my homework yesterday.", "o": ["did", "do", "have done", "done"], "n": "Yesterday - прошедшее простое."}, {"h": "Вставьте слово", "q": "They ___ football now.", "o": ["are playing", "play", "played", "plays"], "n": "Now - действие идёт сейчас."}, {"h": "Вставьте слово", "q": "I have ___ been to London.", "o": ["never", "ever", "yet", "ago"], "n": ""}, {"h": "Вставьте слово", "q": "We have lived here ___ 2020.", "o": ["since", "for", "from", "during"], "n": "Since - с какого момента, for - как долго."}, {"h": "Вставьте слово", "q": "She has worked here ___ five years.", "o": ["for", "since", "from", "ago"], "n": "For - как долго, since - с какого момента."}, {"h": "Вставьте слово", "q": "If it rains, we ___ at home.", "o": ["will stay", "would stay", "stayed", "had stayed"], "n": ""}, {"h": "Вставьте слово", "q": "If I were you, I ___ to him.", "o": ["would talk", "will talk", "talk", "talked"], "n": ""}, {"h": "Вставьте слово", "q": "This book is ___ than that one.", "o": ["more interesting", "most interesting", "interestinger", "the more interesting"], "n": ""}, {"h": "Вставьте слово", "q": "He is the ___ boy in our class.", "o": ["tallest", "taller", "most tall", "more tall"], "n": ""}, {"h": "Вставьте слово", "q": "There ___ a lot of people at the party last night.", "o": ["were", "was", "is", "are"], "n": "People - множественное число."}, {"h": "Вставьте слово", "q": "How ___ sugar do you need?", "o": ["much", "many", "few", "lot"], "n": "Sugar нельзя посчитать, поэтому much."}, {"h": "Вставьте слово", "q": "How ___ books did you read?", "o": ["many", "much", "little", "lots"], "n": ""}, {"h": "Вставьте слово", "q": "I am interested ___ music.", "o": ["in", "on", "at", "for"], "n": ""}, {"h": "Вставьте слово", "q": "She is good ___ maths.", "o": ["at", "in", "on", "for"], "n": ""}, {"h": "Вставьте слово", "q": "It depends ___ the weather.", "o": ["on", "from", "of", "by"], "n": "Depend всегда с on."}, {"h": "Вставьте слово", "q": "We arrived ___ the airport early.", "o": ["at", "to", "in", "on"], "n": "Arrive at - место, arrive in - город или страна."}, {"h": "Вставьте слово", "q": "My birthday is ___ May.", "o": ["in", "on", "at", "by"], "n": "Месяц - in, день - on."}, {"h": "Вставьте слово", "q": "The lesson starts ___ 9 o'clock.", "o": ["at", "on", "in", "from"], "n": ""}, {"h": "Вставьте слово", "q": "See you ___ Monday!", "o": ["on", "in", "at", "to"], "n": ""}, {"h": "Вставьте слово", "q": "I ___ like coffee when I was a child.", "o": ["didn't use to", "don't use to", "am not used to", "used not"], "n": ""}, {"h": "Вставьте слово", "q": "The letter ___ written yesterday.", "o": ["was", "is", "has", "were"], "n": ""}, {"h": "Вставьте слово", "q": "English ___ in many countries.", "o": ["is spoken", "speaks", "is speaking", "spoke"], "n": ""}, {"h": "Вставьте слово", "q": "You ___ smoke here. It's forbidden.", "o": ["mustn't", "don't have to", "needn't", "might"], "n": "Mustn't - нельзя, don't have to - не обязательно."}, {"h": "Вставьте слово", "q": "I enjoy ___ books.", "o": ["reading", "to read", "read", "to reading"], "n": "После enjoy нужен -ing."}, {"h": "Вставьте слово", "q": "I want ___ a doctor.", "o": ["to become", "becoming", "become", "to becoming"], "n": ""}, {"h": "Вставьте слово", "q": "She asked me where I ___.", "o": ["lived", "do live", "did live", "living"], "n": ""}, {"h": "Вставьте слово", "q": "Neither Tom ___ Ann came.", "o": ["nor", "or", "and", "but"], "n": ""}, {"h": "Вставьте слово", "q": "I'd rather ___ at home.", "o": ["stay", "to stay", "staying", "stayed"], "n": ""}, {"h": "Вставьте слово", "q": "By the time we arrived, the film ___.", "o": ["had started", "has started", "starts", "will start"], "n": ""}, {"h": "Вставьте слово", "q": "Let's go to the cinema, ___?", "o": ["shall we", "will we", "don't we", "do we"], "n": ""}, {"h": "Вставьте слово", "q": "You are from Tashkent, ___?", "o": ["aren't you", "don't you", "isn't it", "are you"], "n": ""}, {"h": "Вставьте слово", "q": "He speaks English very ___.", "o": ["well", "good", "nice", "goodly"], "n": "Good - какой, well - как."}, {"h": "Вставьте слово", "q": "I haven't finished ___.", "o": ["yet", "already", "still", "just"], "n": ""}, {"h": "Вставьте слово", "q": "There is ___ milk in the fridge. Let's buy some.", "o": ["no", "none", "not", "any"], "n": ""}, {"h": "Как сказать правильно", "q": "Я согласен", "o": ["I agree", "I am agree", "I agreed with", "I'm agree"], "n": "Agree - глагол, am не нужен."}, {"h": "Как сказать правильно", "q": "Мне 14 лет", "o": ["I am 14", "I have 14 years", "My years are 14", "I have 14"], "n": "По-английски возраст - с am, is, are."}, {"h": "Как сказать правильно", "q": "Мне скучно", "o": ["I'm bored", "I'm boring", "I bore", "It's bored"], "n": "Boring - скучный сам по себе."}, {"h": "Как сказать правильно", "q": "Я слушаю музыку", "o": ["I'm listening to music", "I'm listening music", "I'm hearing to music", "I listen for music"], "n": "Listen всегда с to."}, {"h": "Как сказать правильно", "q": "Он сделал ошибку", "o": ["He made a mistake", "He did a mistake", "He made mistake a", "He created mistake"], "n": "Make a mistake, не do."}, {"h": "Как сказать правильно", "q": "Объясни мне это", "o": ["Explain it to me", "Explain me it", "Explain to me it", "Explain it me"], "n": ""}, {"h": "Как сказать правильно", "q": "Я жду автобус", "o": ["I'm waiting for the bus", "I'm waiting the bus", "I'm waiting to the bus", "I wait of the bus"], "n": "Wait всегда с for."}, {"h": "Как сказать правильно", "q": "Как это называется?", "o": ["What is it called?", "How is it called?", "How it calls?", "What it calls?"], "n": "Здесь What, а не How."}, {"h": "Как сказать правильно", "q": "Как он выглядит?", "o": ["What does he look like?", "How does he look like?", "What he looks like?", "How is he look?"], "n": ""}, {"h": "Как сказать правильно", "q": "Люди добрые", "o": ["People are kind", "People is kind", "Peoples is kind", "People be kind"], "n": ""}, {"h": "Как сказать правильно", "q": "Я скучаю по тебе", "o": ["I miss you", "I'm boring of you", "I miss by you", "I bore you"], "n": ""}, {"h": "Как сказать правильно", "q": "Она вышла замуж за врача", "o": ["She married a doctor", "She married with a doctor", "She married on a doctor", "She married for a doctor"], "n": "Marry без предлога."}, {"h": "Как сказать правильно", "q": "Мы обсудили проблему", "o": ["We discussed the problem", "We discussed about the problem", "We discussed on the problem", "We discuss the problem yesterday"], "n": "Discuss без about."}, {"h": "Как сказать правильно", "q": "Сделай фото", "o": ["Take a photo", "Do a photo", "Make photo a", "Create photography"], "n": ""}, {"h": "Как сказать правильно", "q": "Сделай домашнее задание", "o": ["Do your homework", "Make your homework", "Make your homeworks", "Do your homeworks"], "n": "Do homework, и всегда без -s."}, {"h": "Как сказать правильно", "q": "У меня болит голова", "o": ["I have a headache", "My head is hurt me", "I am headache", "Me hurts head"], "n": ""}, {"h": "Как сказать правильно", "q": "Я здесь впервые", "o": ["It's my first time here", "I'm here at first", "I'm first here time", "It's firstly here"], "n": ""}, {"h": "Как сказать правильно", "q": "Это зависит от тебя", "o": ["It depends on you", "It depends from you", "It's depend of you", "It depends by you"], "n": ""}, {"h": "Как сказать правильно", "q": "Рад познакомиться", "o": ["Nice to meet you", "Nice to know each", "Glad to acquaint", "Happy for meeting"], "n": ""}, {"h": "Как сказать правильно", "q": "Он обычно встаёт рано", "o": ["He usually gets up early", "He gets usually up early", "He usually get up early", "Usually he is get up early"], "n": ""}, {"h": "", "q": "Прошедшее время от buy", "o": ["bought", "buyed", "brought", "boughten"], "n": "Brought - это от bring."}, {"h": "", "q": "Прошедшее время от teach", "o": ["taught", "teached", "thought", "tought"], "n": ""}, {"h": "", "q": "Прошедшее время от catch", "o": ["caught", "catched", "cought", "catch"], "n": ""}, {"h": "", "q": "Множественное число от child", "o": ["children", "childs", "childrens", "childes"], "n": ""}, {"h": "", "q": "Множественное число от tooth", "o": ["teeth", "tooths", "teeths", "toothes"], "n": ""}, {"h": "", "q": "Прошедшее время от bring", "o": ["brought", "bringed", "bought", "brang"], "n": "Bought - это от buy."}, {"h": "", "q": "Третья форма от write", "o": ["written", "wrote", "writed", "writen"], "n": ""}, {"h": "", "q": "Какое слово написано правильно?", "o": ["because", "becouse", "becase", "beacause"], "n": ""}, {"h": "", "q": "Какое слово написано правильно?", "o": ["beautiful", "beautifull", "beatiful", "beutiful"], "n": ""}, {"h": "", "q": "Какое слово написано правильно?", "o": ["tomorrow", "tommorow", "tomorow", "tommorrow"], "n": ""}, {"h": "", "q": "Какое слово написано правильно?", "o": ["receive", "recieve", "receeve", "receve"], "n": ""}, {"h": "", "q": "Какое слово написано правильно?", "o": ["friend", "freind", "frend", "friand"], "n": ""}, {"h": "", "q": "Что значит give up?", "o": ["сдаваться", "дарить", "подниматься", "давать взаймы"], "n": ""}, {"h": "", "q": "Что значит look after?", "o": ["заботиться", "искать", "оглядываться", "ждать"], "n": "Искать - look for."}, {"h": "", "q": "Что значит look for?", "o": ["искать", "смотреть вперёд", "заботиться", "выглядеть"], "n": ""}, {"h": "", "q": "Что значит turn off?", "o": ["выключить", "включить", "повернуть", "уйти"], "n": ""}, {"h": "", "q": "Что значит run out of milk?", "o": ["молоко закончилось", "разлить молоко", "бежать за молоком", "молоко испортилось"], "n": ""}, {"h": "", "q": "Что значит put on?", "o": ["надеть", "снять", "поставить на паузу", "отложить"], "n": "Снять - take off."}];
+const LENGTH = 10, SECONDS = 20;
+const $ = id => document.getElementById(id);
+// ?k=1 стоит в адресе у кнопки под полем ввода: только оттуда Telegram передаёт результат боту
+const canSave = new URLSearchParams(location.search).get("k") === "1";
+let tg = null, game = null, frame = 0, pause = 0;
+
+function telegramReady() {
+  tg = window.Telegram && Telegram.WebApp;
+  if (!tg || !tg.initData && tg.platform === "unknown") { tg = null; return; }
+  tg.ready(); tg.expand();
+  try { tg.setHeaderColor("#231942"); tg.setBackgroundColor("#231942"); tg.disableVerticalSwipes(); } catch (e) {}
+}
+function buzz(kind) { try { tg.HapticFeedback.notificationOccurred(kind); } catch (e) {} }
+function load(name, other) { try { return JSON.parse(localStorage.getItem(name)) ?? other; } catch (e) { return other; } }
+function store(name, value) { try { localStorage.setItem(name, JSON.stringify(value)); } catch (e) {} }
+function shuffle(list) {
+  list = [...list];
+  for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
+  return list;
+}
+function show(name) { for (const id of ["home", "game", "end"]) $(id).hidden = id !== name; document.querySelector("main").scrollTop = 0; }
+function home() { const best = load("best", 0); $("best").textContent = best ? "Ваш рекорд: " + best : ""; show("home"); }
+
+function start() {
+  let seen = load("seen", []);
+  let fresh = BANK.map((_, i) => i).filter(i => !seen.includes(i));
+  if (fresh.length < LENGTH) { seen = []; fresh = BANK.map((_, i) => i); }
+  const chosen = shuffle(fresh).slice(0, LENGTH);
+  store("seen", seen.concat(chosen));
+  game = { questions: chosen.map(i => BANK[i]), index: 0, score: 0, correct: 0, streak: 0, mistakes: [], open: false };
+  show("game"); ask();
+}
+function ask() {
+  const q = game.questions[game.index];
+  $("count").textContent = `Вопрос ${game.index + 1} из ${LENGTH}`;
+  $("score").textContent = game.score;
+  $("hint").textContent = q.h; $("word").textContent = q.q;
+  $("note").textContent = ""; $("note").className = "";
+  $("options").replaceChildren(...shuffle(q.o).map(text => {
+    const b = document.createElement("button");
+    b.className = "option"; b.textContent = text; b.onclick = () => reply(text); return b;
+  }));
+  game.open = true; game.asked = Date.now(); cancelAnimationFrame(frame); tick();
+}
+function tick() {
+  if (!game.open) return;
+  const left = Math.max(0, 1 - (Date.now() - game.asked) / 1000 / SECONDS);
+  $("time").style.transform = `scaleY(${left})`; $("time").className = left < .25 ? "late" : "";
+  if (left <= 0) reply(null); else frame = requestAnimationFrame(tick);
+}
+function reply(text) {
+  if (!game.open) return;
+  game.open = false;
+  const q = game.questions[game.index], right = q.o[0], ok = text === right, note = $("note");
+  const left = Math.max(0, 1 - (Date.now() - game.asked) / 1000 / SECONDS);
+  if (ok) {
+    game.streak++; game.correct++;
+    const points = 100 + Math.round(50 * left) + (game.streak >= 3 ? 20 : 0);
+    game.score += points; $("score").textContent = game.score;
+    note.textContent = `Верно! +${points}` + (game.streak >= 3 ? ` · серия ${game.streak}` : ""); note.className = "yes"; buzz("success");
+  } else {
+    game.streak = 0; game.mistakes.push(q);
+    note.textContent = (text === null ? "Время вышло. " : "Неверно. ") + (q.n || "Правильный ответ зелёный."); note.className = "no"; buzz("error");
+  }
+  for (const b of $("options").children) {
+    b.disabled = true;
+    b.classList.add(b.textContent === right ? "right" : b.textContent === text ? "wrong" : "dim");
+  }
+  game.index++;
+  clearTimeout(pause); pause = setTimeout(game.index < LENGTH ? ask : finish, ok ? 900 : 2600);
+}
+function finish() {
+  const best = load("best", 0);
+  $("time").style.transform = "scaleY(0)";
+  $("total").textContent = game.score;
+  $("summary").textContent = `Верно ${game.correct} из ${LENGTH}. ` + (game.score > best ? "Это ваш новый рекорд!" : `Рекорд: ${best}.`);
+  if (game.score > best) store("best", game.score);
+  const save = canSave && tg && game.correct > 0;
+  $("save").hidden = !save; $("how").hidden = canSave; $("again").className = save ? "quiet" : "main";
+  $("repeat").hidden = !game.mistakes.length;
+  $("mistakes").replaceChildren(...game.mistakes.map(q => {
+    const li = document.createElement("li"), b = document.createElement("b");
+    li.textContent = !q.h || q.h === "Вставьте слово" ? q.q : `${q.h}: ${q.q}`; b.textContent = q.o[0]; li.append(b); return li;
+  }));
+  show("end");
+}
+$("play").onclick = $("again").onclick = start;
+$("save").onclick = () => tg.sendData(JSON.stringify({ score: game.score, correct: game.correct }));
+home();
+</script>
+</body>
+</html>
